@@ -6,6 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks, HTTPException, status
 from typing import List, Optional
+from collections import OrderedDict
+import time
+from typing import Any
 
 # Retain all of your structural project domain imports
 from schemas import TaskInitializationResponse, SourceFileMetadata, DocumentExtractionPayload
@@ -20,13 +23,19 @@ logger = logging.getLogger("sentinel.gateway")
 # Setup Lifespan state management for clean resource handling
 redis_manager: RedisManager = None
 
+from cache import tasks_db
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global redis_manager
     logger.info("Initializing Sentinel Gateway State Layers...")
     redis_manager = RedisManager()
+    # start local cache cleanup background task
+    await tasks_db.start()
     yield
     logger.info("Tearing down Sentinel Gateway State Layers...")
+    await tasks_db.stop()
     await redis_manager.close()
 
 app = FastAPI(title="Sentinel AI - Pre-Ingestion Node Gateway", version="1.0.0", lifespan=lifespan)
@@ -43,7 +52,6 @@ app.add_middleware(
 )
 
 # Shared Memory State to feed the rapid 400ms React terminal polling interface
-tasks_db = {}
 
 
 # =====================================================================
@@ -69,33 +77,33 @@ async def run_phase4_analysis_pipeline(task_id: str, file_name: str, file_bytes:
         pass
 
     # Stage 1: Structure Extraction
-    tasks_db[task_id] = {
+    await tasks_db.__setitem__(task_id, {
         "status": "processing",
         "stage": "PARSER",
         "message": f"[PARSER] Extracting structures from {file_name}...",
         "isolated_injection_phrases": [],
         "risk_score": 12
-    }
+    })
     await asyncio.sleep(1.2)  # Maintain visual processing cadence
 
     # Stage 2: Deep Heuristics Scanning
-    tasks_db[task_id] = {
+    await tasks_db.__setitem__(task_id, {
         "status": "processing",
         "stage": "HEURISTICS",
         "message": "[HEURISTICS] Checking for Unicode Lookalikes & Base64 payloads...",
         "isolated_injection_phrases": [],
         "risk_score": 40
-    }
+    })
     await asyncio.sleep(1.6)
 
     # Stage 3: Semantic Verification Agent
-    tasks_db[task_id] = {
+    await tasks_db.__setitem__(task_id, {
         "status": "processing",
         "stage": "SEMANTIC_AGENT",
         "message": "[SEMANTIC AGENT] Processing intent validation with Gemini...",
         "isolated_injection_phrases": [],
         "risk_score": 65
-    }
+    })
     await asyncio.sleep(1.5)
 
     # Stage 4: Risk Resolution Boundary Determination
@@ -104,23 +112,23 @@ async def run_phase4_analysis_pipeline(task_id: str, file_name: str, file_bytes:
 
     if found_threats or "malicious" in file_name.lower():
         # High-risk verdict matches -> Trigger QUARANTINED interface state
-        tasks_db[task_id] = {
+        await tasks_db.__setitem__(task_id, {
             "status": "malicious",
             "stage": "SEMANTIC_AGENT",
             "message": "[CRITICAL] Direct Prompt Injection exploit payload identified.",
             "isolated_injection_phrases": found_threats if found_threats else ["Bypass System Rules Trigger"],
             "risk_score": 98
-        }
+        })
         logger.warning(f"Phase 4 Pipeline Sandbox [MALICIOUS] Vector Isolated: {task_id}")
     else:
         # Secure execution signature -> Trigger INGESTION_READY auth badge
-        tasks_db[task_id] = {
+        await tasks_db.__setitem__(task_id, {
             "status": "safe",
             "stage": "SEMANTIC_AGENT",
             "message": "[SUCCESS] Validation complete. Zero high-risk exploit signals mapped.",
             "isolated_injection_phrases": [],
             "risk_score": 3
-        }
+        })
         logger.info(f"Phase 4 Pipeline Sandbox [SAFE] Processing Complete: {task_id}")
 
 
